@@ -1,0 +1,9 @@
+Solve for x:
+.sp
+.EQ
+a x sup 2 + b x + c = 0
+.EN
+%%
+.EQ
+x = {-b +- sqrt {b sup 2 - 4ac}} over {2a}
+.EN

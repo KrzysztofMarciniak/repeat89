@@ -1,0 +1,9 @@
+Derivative of:
+.sp
+.EQ
+x sup 2
+.EN
+%%
+.EQ
+d over dx x sup 2 = 2x
+.EN

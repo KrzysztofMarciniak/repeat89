@@ -1,0 +1,48 @@
+repeat89 (r89)
+==============
+
+Spaced repetition in the terminal. C89. One directory is one stack, one file is one card,
+the file name is the title.
+
+Dependencies
+  cc, make, groff (with eqn and tbl), poppler-utils (pdfinfo, pdftoppm; needed by pdfview)
+  pdfview: https://github.com/KrzysztofMarciniak/pdfview  (default viewer, needs libx11-dev)
+
+Build
+  make
+  make install        (PREFIX=/usr/local)
+
+Use
+  r89 calculus-example/        review due cards
+  r89 -b calculus-example/     only build the pdfs
+
+Cards
+  name.r89   roff source, eqn works (.EQ / .EN)
+  name.txt   plain text, no roff needed (backslashes and leading dots are escaped for you)
+
+  Front and back are split by a line starting with %%.
+
+  Example, calculus-derivative-x2.r89:
+    Derivative of:
+    .EQ
+    x sup 2
+    .EN
+    %%
+    .EQ
+    d over dx x sup 2 = 2x
+    .EN
+
+Review
+  Everything is answered in the terminal. r89 opens the front in the viewer, enter shows the
+  answer (r89 closes the front and opens the back), then grade: 1 again, 2 hard, 3 good,
+  4 easy. q quits at any prompt. You never need to close the viewer yourself.
+
+Metadata (inside the stack directory)
+  repeat89metadata/state    name, due (unix time), interval (seconds), ease (percent)
+  repeat89metadata/build/   cached pdfs, one per card half. A pdf is rebuilt only if the
+                            card file is newer. Delete the directory to force a rebuild.
+                            A failed groff run leaves <pdf>.err next to it.
+
+Viewer
+  R89_VIEW is a command with %s for the pdf path. Default: pdfview %s
+  R89_VIEW="zathura %s" r89 quotes-example/
