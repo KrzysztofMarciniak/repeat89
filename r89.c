@@ -1,13 +1,18 @@
 /* r89 (repeat89) - spaced repetition in the terminal. C89 + POSIX.
  * usage: r89 <stack-dir>      review due cards (pdf viewer)
  *        r89 -t <stack-dir>   review in the terminal, text only, no groff
- * pdf/viewer r89 -b <stack-dir>   only build the pdfs card: <stack>/<title>.r89
- * (roff + eqn) or <title>.txt (plain text), front and back split by a line
- * starting with %% meta:  <stack>/repeat89metadata/state   scheduling
- *        <stack>/repeat89metadata/build/  cached pdfs, rebuilt when the card is
- * newer view:  $R89_VIEW, a command with %s for the pdf path. default: pdfview
- * %s r89 opens the viewer itself and closes it when you answer in the terminal.
+ * pdf/viewer r89 -b <stack-dir>   only build the pdfs -l  light pdfs (default
+ * is dark) -f FAMILY  groff font family: T times, H helvetica, HN helvetica
+ * narrow, C courier, P palatino, N new century schoolbook, BM bookman, A avant
+ * garde. default: C for .txt cards, T for .r89 cards. also $R89_FONT. card:
+ * <stack>/<title>.r89 (roff + eqn) or <title>.txt (plain text), front and back
+ * split by a line starting with %% meta:  <stack>/repeat89metadata/state
+ * scheduling <stack>/repeat89metadata/build/  cached pdfs, rebuilt when the
+ * card is newer view:  $R89_VIEW, a command with %s for the pdf path. default:
+ * pdfview %s r89 opens the viewer itself and closes it when you answer in the
+ * terminal.
  */
+#include <ctype.h>
 #include <dirent.h>
 #include <signal.h>
 #include <stdio.h>
@@ -33,6 +38,8 @@ struct card {
 static struct card c[MAXC];
 static int n;
 static char dir[900], meta[1000], build[1100], statep[1100];
+static int dark = 1;
+static const char* font;
 
 static int cmp(const void* a, const void* b) {
         return strcmp(((const struct card*)a)->name,
@@ -99,6 +106,24 @@ static void save(void) {
         fclose(f);
 }
 
+/* groff font family for a card: -f, $R89_FONT, else C for txt cards and T for
+ * roff cards */
+static const char* fontfor(const char* name) {
+        static char buf[16];
+        const char* f = font ? font : getenv("R89_FONT");
+        size_t i;
+
+        if (f && *f && strlen(f) < 8) {
+                for (i = 0; f[i]; i++)
+                        if (!isalnum((unsigned char)f[i])) break;
+                if (!f[i]) {
+                        strcpy(buf, f);
+                        return buf;
+                }
+        }
+        return hasext(name, ".txt") ? "C" : "T";
+}
+
 /* write one half of a card as roff source to the file roff.
  * text: terminal output, so no page layout. returns 1 on success. */
 static int mkroff(const char* name, int part, const char* roff, int text) {
@@ -115,9 +140,18 @@ static int mkroff(const char* name, int part, const char* roff, int text) {
                 return 0;
         }
         txt = hasext(name, ".txt");
-        if (!text) fputs(".pl 5.83i\n.po 0.6i\n.ll 7.1i\n.ps 18\n.vs 24\n", o);
-        if (!text) fputs(".EQ\ngsize 18\n.EN\n.sp 0.7i\n", o);
-        if (txt) fputs(".nf\n", o);
+        if (!text) {
+                fputs(".pl 5.83i\n.po 0.6i\n.ll 7.1i\n.ps 18\n.vs 24\n", o);
+                fprintf(o, ".fam %s\n", fontfor(name));
+                if (dark)
+                        fputs(
+                            ".defcolor bg rgb #121212\n.defcolor fg rgb "
+                            "#e6e6e6\n"
+                            ".fcolor bg\n.pdfbackground Page\n.gcolor fg\n",
+                            o);
+                fputs(".EQ\ngsize 18\n.EN\n.sp 0.7i\n", o);
+        }
+        if (txt) fputs(".lg 0\n.nf\n", o);
         while (fgets(l, sizeof l, f)) {
                 if (strncmp(l, "%%", 2) == 0) {
                         sec++;
@@ -132,6 +166,10 @@ static int mkroff(const char* name, int part, const char* roff, int text) {
                 for (i = 0; l[i]; i++) {
                         if (l[i] == '\\')
                                 fputs("\\e", o);
+                        else if (l[i] == '\'')
+                                fputs("\\(aq", o);
+                        else if (l[i] == '`')
+                                fputs("\\(ga", o);
                         else
                                 putc(l[i], o);
                 }
@@ -148,14 +186,15 @@ static int render(const char* name, int part, char* pdf) {
         struct stat a, b;
 
         sprintf(src, "%s/%s", dir, name);
-        sprintf(pdf, "%s/%s.%d.pdf", build, name, part);
+        sprintf(pdf, "%s/%s.%d.%s.%s.pdf", build, name, part,
+                dark ? "dark" : "light", fontfor(name));
         if (stat(src, &a) != 0) return 0;
         if (stat(pdf, &b) == 0 && b.st_size > 0 && b.st_mtime >= a.st_mtime)
                 return 1;
         sprintf(roff, "%s.roff", pdf);
         if (!mkroff(name, part, roff, 0)) return 0;
         sprintf(cmd,
-                "groff -e -t -P-pa5l -Tpdf '%s' >'%s.tmp' 2>'%s.err' && "
+                "groff -e -t -mpdf -P-pa5l -Tpdf '%s' >'%s.tmp' 2>'%s.err' && "
                 "mv '%s.tmp' '%s' && rm -f '%s' '%s.err'",
                 roff, pdf, pdf, pdf, pdf, roff, pdf);
         if (system(cmd) != 0) {
@@ -246,6 +285,20 @@ static void grade(struct card* k, int g, long now) {
         if (k->ease < 130) k->ease = 130;
 }
 
+/* ask for a grade. returns 1-4, or -1 for quit. 0 counts as again. */
+static int readgrade(const char* pre) {
+        char buf[64];
+
+        for (;;) {
+                printf("%s1 again  2 hard  3 good  4 easy  q quit  > ", pre);
+                fflush(stdout);
+                if (!fgets(buf, sizeof buf, stdin) || buf[0] == 'q') return -1;
+                if (buf[0] == '0') return 1;
+                if (buf[0] >= '1' && buf[0] <= '4') return buf[0] - '0';
+                printf("  type 0-4 or q\n");
+        }
+}
+
 int main(int argc, char** argv) {
         char buf[64], pf[1500], pb[1500];
         int i, g, onlybuild = 0, textmode = 0;
@@ -257,11 +310,16 @@ int main(int argc, char** argv) {
                         onlybuild = 1;
                 else if (strcmp(argv[i], "-t") == 0)
                         textmode = 1;
+                else if (strcmp(argv[i], "-l") == 0)
+                        dark = 0;
+                else if (strcmp(argv[i], "-f") == 0 && i + 1 < argc - 1)
+                        font = argv[++i];
                 else
                         argc = 0;
         }
         if (argc < 2) {
-                fprintf(stderr, "usage: r89 [-b] [-t] stack-dir\n");
+                fprintf(stderr,
+                        "usage: r89 [-b] [-t] [-l] [-f font] stack-dir\n");
                 return 1;
         }
         strncpy(dir, argv[argc - 1], sizeof dir - 1);
@@ -298,19 +356,8 @@ int main(int argc, char** argv) {
                                 break;
                         printf("\n----\n");
                         showtext(c[i].name, 1);
-                        g = 0;
-                        while (g < 1 || g > 4) {
-                                printf(
-                                    "\n1 again  2 hard  3 good  4 easy  q quit "
-                                    " > ");
-                                fflush(stdout);
-                                if (!fgets(buf, sizeof buf, stdin) ||
-                                    buf[0] == 'q') {
-                                        g = -1;
-                                        break;
-                                }
-                                g = buf[0] - '0';
-                        }
+                        printf("\n");
+                        g = readgrade("");
                         if (g < 0) break;
                         grade(&c[i], g, now);
                         save();
@@ -329,18 +376,7 @@ int main(int argc, char** argv) {
                 }
                 stopview(pid);
                 pid = startview(pb);
-                g   = 0;
-                while (g < 1 || g > 4) {
-                        printf(
-                            "answer is open.  1 again  2 hard  3 good  4 easy  "
-                            "q quit  > ");
-                        fflush(stdout);
-                        if (!fgets(buf, sizeof buf, stdin) || buf[0] == 'q') {
-                                g = -1;
-                                break;
-                        }
-                        g = buf[0] - '0';
-                }
+                g   = readgrade("answer is open.  ");
                 stopview(pid);
                 if (g < 0) break;
                 grade(&c[i], g, now);
