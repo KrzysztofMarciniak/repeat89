@@ -15,6 +15,8 @@ Build
 Use
   r89 calculus-example/        review due cards
   r89 -b calculus-example/     only build the pdfs
+  r89 -t calculus-example/     text only: cards are printed in the terminal, no pdf, no viewer.
+                               needs only groff. eqn math degrades to ASCII, so use it for text cards.
 
 Cards
   name.r89   roff source, eqn works (.EQ / .EN)
@@ -38,8 +40,8 @@ Review
   4 easy. q quits at any prompt. You never need to close the viewer yourself.
 
 Metadata (inside the stack directory)
-  repeat89metadata/state    name, due (unix time), interval (seconds), ease (percent)
-  repeat89metadata/build/   cached pdfs, one per card half. A pdf is rebuilt only if the
+  .metadata/state    name, due (unix time), interval (seconds), ease (percent)
+  .metadata/build/   cached pdfs, one per card half. A pdf is rebuilt only if the
                             card file is newer. Delete the directory to force a rebuild.
                             A failed groff run leaves <pdf>.err next to it.
 
